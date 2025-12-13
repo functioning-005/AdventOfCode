@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from typing import Iterable, Callable, Optional
 
 type Source = str
-type Splitters = list[int]
+type Splitters = Iterable[int]
 type Passthroughs = int
+
 
 @dataclass
 class TachyonManifold:
@@ -14,8 +15,9 @@ class TachyonManifold:
         An abstraction of the features that generate a Tachyon Manifold
     """
     source: Source
-    passthroughs: Passthroughs
+    #passthroughs: Passthroughs
     splitters: Splitters
+
 
 def locate_splitters(data: list[str]) -> TachyonManifold:
     source = next(data)
@@ -30,28 +32,56 @@ def locate_splitters(data: list[str]) -> TachyonManifold:
             case False:
                 return map(m_it.last, filter(lambda pair: pair[0]==True, _copies_splitter_location[1]))
     
-    decomposition_of_data = m_it.partition(lambda x: x is not None, map(locate_splitter, data))
+    decomposition_of_data = filter(None, map(locate_splitter, data))
     
-    return TachyonManifold(source, decomposition_of_data[0], decomposition_of_data[1])
+    return TachyonManifold(source, decomposition_of_data)
 
 
-def process_tachyons(splitters: list[Splitters]) -> list[int]:
-    def process_tachyon(splitter: splitters) -> int:
-        _copies_splitter = it.tee(splitter)
 
-        n_splitters: int = m_it.ilen(_copies_splitter[0])
 
-        match n_splitters:
-            case 1:
-                return 2
-            case _:
-                pairwise_differences = m_it.pairwise(_copies_splitter[1]) 
-                #[| 6 | 8 | 10 | .... | a | a+2 | a+4| ]
-                #return list(pairwise_differences)
-                #return list(map(lambda diff_pair: (m_it.last(diff_pair), m_it.first(diff_pair)-1), pairwise_differences))
-                return 2*n_splitters-sum(map(lambda diff_pair: 1 if (m_it.last(diff_pair)-m_it.first(diff_pair)-1) == 1 else 0, pairwise_differences))
+def count_splits(splitter_locations: Splitters, collisions: int=0, lag: Optional[Splitters]=None) -> int:
+    match lag is None: #Initial condition
+        case True:
+            #print("Initialize")
+            #print('\n')
+            yield from count_splits(splitter_locations, collisions, next(splitter_locations))
 
-    return map(process_tachyon, splitters)
+        case False:
+            current = next(splitter_locations, None)
+
+            match current is None:
+                case True:
+                    #print(list(lag))
+                    yield collisions+1
+                case False:
+                    _current_copies = it.tee(current,3)
+                    _lag_copies = it.tee(lag)
+
+                    set_neighborhood = lambda location: (location-1, location+1)
+                    neighborhood = set(m_it.collapse(map(set_neighborhood, _lag_copies[0])))
+                    
+                    is_in_neighborhood = lambda neighbor: ((True, None) if neighbor in neighborhood else (False, neighbor))
+                    new_neighborhood = zip(*map(is_in_neighborhood, _current_copies[0]))
+                    #_new_neighborhood_copies = it.tee(new_neighborhood, 3)
+                    
+                    a = sum(next(new_neighborhood))
+                    collisions = collisions+a
+                    
+                    holdouts = filter(None, next(new_neighborhood))
+                    _copies_holdouts = it.tee(holdouts)
+
+                    new_neighbors = _current_copies[1] if next(_copies_holdouts[0], None) is None else it.chain(_copies_holdouts[0], _current_copies[1])
+                    _new_neighbors_copies = it.tee(new_neighbors)
+
+                    print("Lag:", list(_lag_copies[1]))
+                    print("Current neighborhood:", list(_current_copies[2]))
+                    print("Beams:", set(neighborhood))
+                    print("Did not collide:", list(_copies_holdouts[1]))
+                    print(a)
+                    print('\n')
+
+                    yield from count_splits(splitter_locations, collisions, _new_neighbors_copies[1])
+
 
 def main(SUBMISSION_MODE: bool = False):
     input_file = "data" if SUBMISSION_MODE==True else "practice"
@@ -60,9 +90,13 @@ def main(SUBMISSION_MODE: bool = False):
         lines = map(lambda line: line.rstrip('\n'), f.readlines())
     
     a = locate_splitters(lines).splitters
-    
-    #print(list(next(a)))
-    print(sum(process_tachyons(a)))
+    print(next(count_splits(a)))
+    #print(list(next(a)))       
+
+
+    #print(list(map(list, a)))
+    #print(set(find_beams(map(list, a))))
+    #print(sum(process_tachyons(a)))
     
 if __name__ == "__main__":
     main()
